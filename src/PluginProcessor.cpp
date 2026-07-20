@@ -98,6 +98,7 @@ void MyVST3Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
     compressor.prepare (sampleRate);
     reverb.prepare (spec);
     limiter.prepare (spec);
+    loudness.prepare (sampleRate, getTotalNumOutputChannels());
 }
 
 bool MyVST3Processor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -154,6 +155,8 @@ void MyVST3Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         inLevel.store (meterLevel());
         outLevel.store (inLevel.load());
         grDisplay.store (0.0f);
+        spectrum.push (buffer);
+        loudness.process (buffer);
         return;
     }
 
@@ -210,6 +213,9 @@ void MyVST3Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     outputGain.setGainDecibels (raw (ParamIDs::outGain));
     outputGain.process (context);
     outLevel.store (meterLevel());
+
+    spectrum.push (buffer);
+    loudness.process (buffer);
 }
 
 juce::AudioProcessorEditor* MyVST3Processor::createEditor()

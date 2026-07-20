@@ -19,18 +19,20 @@ MyVST3Editor::MyVST3Editor (MyVST3Processor& p)
     compView   = new CompressorView (proc);
     auto* revView = new ReverbView (proc);
     masterView = new MasterView (proc);
+    auto* genView = new GenView();
 
     tabs.addTab ("EQ",         theme::panel, eqView,     true);
     tabs.addTab ("Compressor", theme::panel, compView,   true);
     tabs.addTab ("Reverb",     theme::panel, revView,    true);
     tabs.addTab ("Master",     theme::panel, masterView, true);
+    tabs.addTab ("Generate",   theme::panel, genView,    true);
     tabs.setTabBarDepth (30);
     tabs.setOutline (0);
     addAndMakeVisible (tabs);
 
     setResizable (true, true);
-    setResizeLimits (600, 420, 1200, 840);
-    setSize (680, 480);
+    setResizeLimits (640, 460, 1280, 900);
+    setSize (700, 500);
 
     startTimerHz (30);
 }

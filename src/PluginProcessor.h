@@ -3,6 +3,8 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_dsp/juce_dsp.h>
 #include "dsp/GRCompressor.h"
+#include "dsp/SpectrumSource.h"
+#include "dsp/LoudnessMeter.h"
 
 // Parameter IDs live in one place so the processor and editor never drift apart.
 namespace ParamIDs
@@ -77,10 +79,14 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
+    // Feeds the editor's spectrum analyser (UI thread pulls FFT blocks).
+    SpectrumSource spectrum;
+
     // Read by the editor's meters on the UI timer thread.
     float getInLevel() const  { return inLevel.load(); }
     float getOutLevel() const { return outLevel.load(); }
     float getGainReductionDb() const { return grDisplay.load(); }
+    float getMomentaryLufs() const { return loudness.getMomentaryLufs(); }
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -98,6 +104,7 @@ private:
     GRCompressor compressor;
     juce::dsp::Reverb reverb;
     juce::dsp::Limiter<float> limiter;
+    LoudnessMeter loudness;
 
     std::array<float, 11> lastEqParams {};
     std::atomic<float> inLevel { 0.0f }, outLevel { 0.0f }, grDisplay { 0.0f };

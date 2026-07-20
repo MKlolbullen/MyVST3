@@ -22,6 +22,7 @@ juce_add_plugin(MyVST3
     PLUGIN_CODE Myv3                            # exactly 4 chars, unique per plugin
     FORMATS VST3 Standalone                     # add LV2 / AU / CLAP later
     PRODUCT_NAME "MyVST3"
+    NEEDS_CURL TRUE                             # AI MIDI generator uses HTTPS
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
@@ -34,12 +35,14 @@ target_sources(MyVST3
         src/PluginProcessor.cpp
         src/PluginEditor.cpp
         src/ui/Views.cpp
+        src/ui/GenView.cpp
+        src/ai/MidiGenerator.cpp
 )
 
+# JUCE_USE_CURL stays on (Linux default) — the AI MIDI generator needs HTTPS.
 target_compile_definitions(MyVST3
     PUBLIC
         JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
 )

@@ -3,24 +3,33 @@
 #include "../PluginProcessor.h"
 #include "Theme.h"
 
-// Live EQ frequency-response curve (20 Hz .. 20 kHz, ±18 dB).
+// Live display combining a real-time FFT spectrum (filled, mint) with the
+// EQ frequency-response curve. 20 Hz .. 20 kHz, response range +/-18 dB.
 class EqCurve : public juce::Component
 {
 public:
     explicit EqCurve (MyVST3Processor& processor) : proc (processor) {}
 
-    void refresh();          // rebuilds the path only when parameters changed
+    void refresh();          // called from the editor's timer (~30 Hz)
     void paint (juce::Graphics& g) override;
-    void resized() override { dirty = true; }
+    void resized() override;
 
 private:
-    void rebuildPath();
+    void rebuildResponsePath();
+    bool updateSpectrum();   // returns true if the display needs repainting
 
     MyVST3Processor& proc;
+
     juce::Path responsePath;
     std::array<float, 12> lastSnapshot {};
-    bool dirty = true;
+    bool responseDirty = true;
     bool bypassed = false;
+
+    juce::dsp::FFT fft { SpectrumSource::fftOrder };
+    juce::dsp::WindowingFunction<float> window { SpectrumSource::fftSize,
+                                                 juce::dsp::WindowingFunction<float>::hann };
+    std::array<float, SpectrumSource::fftSize * 2> fftData {};
+    std::vector<float> spectrumLevels;   // per-pixel, 0..1, with decay
 };
 
 class EqView : public juce::Component
@@ -39,7 +48,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttachment;
 };
 
-// Static compressor transfer curve (in dB in → dB out) with threshold marker.
+// Static compressor transfer curve (in dB in -> dB out) with threshold marker.
 class CompCurve : public juce::Component
 {
 public:
@@ -106,7 +115,8 @@ public:
 private:
     MyVST3Processor& proc;
     juce::OwnedArray<LabeledKnob> knobs;
-    LevelMeter inMeter, outMeter;
+    LedMeter inMeter, outMeter;
+    juce::Label lufsValue, lufsCaption;
     juce::ToggleButton limBypassButton { "Limiter Bypass" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> limBypassAttachment;
 };

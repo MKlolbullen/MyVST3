@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "ui/Theme.h"
 #include "ui/Views.h"
+#include "ui/GenView.h"
 
 class MyVST3Editor : public juce::AudioProcessorEditor,
                      private juce::Timer

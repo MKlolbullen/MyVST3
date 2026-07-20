@@ -4,10 +4,11 @@ A Linux-compatible all-in-one channel strip / mastering VST3 for REAPER, built w
 
 The signal chain is **Input Gain → EQ → Compressor → Reverb → Limiter → Output Gain**, presented as a tabbed UI with per-section visualizations:
 
-- **EQ** — 5 bands (high-pass, low shelf, two peaks, high shelf) with a live frequency-response curve
+- **EQ** — 5 bands (high-pass, low shelf, two peaks, high shelf) with a real-time FFT spectrum analyser behind the frequency-response curve
 - **Compressor** — custom soft-knee, stereo-linked compressor with a transfer-curve display and animated gain-reduction meter
 - **Reverb** — size, damping, width, mix
-- **Master** — input/output gain, brickwall limiter (ceiling + release), and in/out level meters
+- **Master** — input/output gain, brickwall limiter (ceiling + release), LED-segment in/out meters, and a momentary LUFS readout (K-weighted per ITU-R BS.1770)
+- **Generate** — an AI MIDI generator: describe what you want ("a moody 8-bar lo-fi progression in F minor"), and it produces a `.mid` file you drag straight onto a REAPER track. Bring your own LLM API key — Anthropic (default, `claude-opus-4-8`) or any OpenAI-compatible endpoint.
 
 Every section has its own bypass, all parameters are host-automatable, and the full state saves/restores with the REAPER project via the `AudioProcessorValueTreeState`.
 
@@ -19,9 +20,19 @@ src/
   PluginProcessor.*       # signal chain, parameters, state save/load
   PluginEditor.*          # editor shell: header bar + tabs
   dsp/GRCompressor.h      # custom compressor exposing gain reduction for the meter
-  ui/Theme.h              # colors, LookAndFeel (arc knobs), LabeledKnob, LevelMeter
+  dsp/SpectrumSource.h    # audio-thread FFT block collector for the analyser
+  dsp/LoudnessMeter.h     # K-weighted momentary LUFS
+  ai/MidiGenerator.*      # background-thread LLM call -> .mid file
+  ui/Theme.h              # colors, LookAndFeel (glossy knobs, pill toggles), LedMeter
   ui/Views.*              # EqView, CompressorView, ReverbView, MasterView
+  ui/GenView.*            # AI MIDI generator tab (piano roll preview, drag source)
 ```
+
+## AI MIDI generation notes
+
+- The API key is stored (plain text) in `~/.config/MyVST3/MyVST3.settings` on Linux — machine-local, never in the plugin state or your REAPER project files.
+- Generated files land in `~/Documents/MyVST3-MIDI/`; drag the dashed zone onto a REAPER track, or use "Save As...".
+- The Anthropic path uses structured outputs (a JSON schema) so responses are guaranteed parseable; OpenAI-compatible endpoints (including local servers like Ollama with an OpenAI facade) are prompted for strict JSON and parsed defensively.
 
 ## Building on Linux
 

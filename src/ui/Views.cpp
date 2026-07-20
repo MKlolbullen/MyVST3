@@ -3,7 +3,6 @@
 namespace
 {
     constexpr int titleHeight = 26;
-    constexpr int knobTextBox = 16;
 
     void layoutKnobRow (juce::Rectangle<int> row, juce::OwnedArray<LabeledKnob>& knobs)
     {
@@ -27,19 +26,29 @@ namespace
         g.drawText (name, title, juce::Justification::centredLeft);
     }
 
-    juce::ToggleButton& setupBypass (juce::Component& parent, juce::ToggleButton& button,
-                                     juce::AudioProcessorValueTreeState& apvts, const char* paramID,
-                                     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>& attachment)
+    void setupBypass (juce::Component& parent, juce::ToggleButton& button,
+                      juce::AudioProcessorValueTreeState& apvts, const char* paramID,
+                      std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>& attachment)
     {
         parent.addAndMakeVisible (button);
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
             apvts, paramID, button);
-        return button;
+    }
+
+    float frequencyToX (double freq, float width)
+    {
+        return width * (float) (std::log (freq / 20.0) / std::log (1000.0));
     }
 }
 
 //==============================================================================
 // EQ
+
+void EqCurve::resized()
+{
+    responseDirty = true;
+    spectrumLevels.assign ((size_t) juce::jmax (1, getWidth()), 0.0f);
+}
 
 void EqCurve::refresh()
 {
@@ -59,17 +68,69 @@ void EqCurve::refresh()
         apvts.getRawParameterValue (ParamIDs::eqBypass)->load(),
     };
 
-    if (! dirty && snapshot == lastSnapshot)
-        return;
+    auto needsRepaint = false;
 
-    lastSnapshot = snapshot;
-    bypassed = snapshot.back() >= 0.5f;
-    dirty = false;
-    rebuildPath();
-    repaint();
+    if (responseDirty || snapshot != lastSnapshot)
+    {
+        lastSnapshot = snapshot;
+        bypassed = snapshot.back() >= 0.5f;
+        responseDirty = false;
+        rebuildResponsePath();
+        needsRepaint = true;
+    }
+
+    if (updateSpectrum())
+        needsRepaint = true;
+
+    if (needsRepaint)
+        repaint();
 }
 
-void EqCurve::rebuildPath()
+bool EqCurve::updateSpectrum()
+{
+    const auto w = (size_t) spectrumLevels.size();
+    if (w < 2)
+        return false;
+
+    const auto haveNewBlock = proc.spectrum.pull (fftData.data());
+
+    if (haveNewBlock)
+    {
+        window.multiplyWithWindowingTable (fftData.data(), SpectrumSource::fftSize);
+        std::fill (fftData.begin() + SpectrumSource::fftSize, fftData.end(), 0.0f);
+        fft.performFrequencyOnlyForwardTransform (fftData.data());
+    }
+
+    auto sr = proc.getSampleRate();
+    if (sr <= 0.0)
+        sr = 48000.0;
+    const auto binWidth = sr / SpectrumSource::fftSize;
+
+    auto changed = false;
+    for (size_t x = 0; x < w; ++x)
+    {
+        auto target = spectrumLevels[x] - 0.025f;   // decay when no new data
+
+        if (haveNewBlock)
+        {
+            const auto freq = 20.0 * std::pow (1000.0, (double) x / (double) (w - 1));
+            const auto bin = juce::jlimit (0, SpectrumSource::fftSize / 2 - 1, (int) (freq / binWidth));
+            const auto magnitude = fftData[(size_t) bin] / (0.25f * (float) SpectrumSource::fftSize);
+            const auto db = juce::Decibels::gainToDecibels (magnitude, -90.0f);
+            target = juce::jmax (target, juce::jmap (db, -90.0f, 0.0f, 0.0f, 1.0f));
+        }
+
+        target = juce::jlimit (0.0f, 1.0f, target);
+        if (std::abs (target - spectrumLevels[x]) > 0.002f)
+        {
+            spectrumLevels[x] = target;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+void EqCurve::rebuildResponsePath()
 {
     responsePath.clear();
 
@@ -120,16 +181,42 @@ void EqCurve::paint (juce::Graphics& g)
     g.setColour (theme::panelDark);
     g.fillRoundedRectangle (bounds, 5.0f);
 
-    // Grid: decade frequencies and the 0 dB midline.
-    g.setColour (theme::outline.withAlpha (0.6f));
-    for (auto freq : { 100.0, 1000.0, 10000.0 })
-    {
-        const auto x = (float) (getWidth() * std::log (freq / 20.0) / std::log (1000.0));
-        g.drawVerticalLine ((int) x, 2.0f, bounds.getHeight() - 2.0f);
-    }
-    g.drawHorizontalLine (getHeight() / 2, 2.0f, bounds.getWidth() - 2.0f);
+    const auto w = bounds.getWidth();
+    const auto h = bounds.getHeight();
 
-    g.setColour (bypassed ? theme::dimText.withAlpha (0.5f) : theme::eq);
+    // Grid: decade frequencies with labels, plus the 0 dB midline.
+    g.setColour (theme::outline.withAlpha (0.55f));
+    for (auto freq : { 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 })
+        g.drawVerticalLine ((int) frequencyToX (freq, w), 2.0f, h - 2.0f);
+    g.drawHorizontalLine (getHeight() / 2, 2.0f, w - 2.0f);
+
+    g.setColour (theme::dimText.withAlpha (0.7f));
+    g.setFont (juce::FontOptions (9.5f));
+    for (auto [freq, name] : { std::pair { 100.0, "100" }, { 1000.0, "1k" }, { 10000.0, "10k" } })
+        g.drawText (name, (int) frequencyToX (freq, w) + 3, (int) h - 14, 30, 12,
+                    juce::Justification::centredLeft);
+
+    // Live spectrum: filled area with a vertical mint gradient.
+    if (spectrumLevels.size() >= 2)
+    {
+        juce::Path spectrumPath;
+        spectrumPath.startNewSubPath (0.0f, h);
+        for (size_t x = 0; x < spectrumLevels.size(); ++x)
+            spectrumPath.lineTo ((float) x, h * (1.0f - spectrumLevels[x]));
+        spectrumPath.lineTo (w, h);
+        spectrumPath.closeSubPath();
+
+        juce::ColourGradient gradient (theme::eq.withAlpha (0.45f), 0.0f, 0.0f,
+                                       theme::eq.withAlpha (0.04f), 0.0f, h, false);
+        g.setGradientFill (gradient);
+        g.fillPath (spectrumPath);
+
+        g.setColour (theme::eq.withAlpha (0.8f));
+        g.strokePath (spectrumPath, juce::PathStrokeType (1.2f));
+    }
+
+    // EQ response curve on top.
+    g.setColour (bypassed ? theme::dimText.withAlpha (0.5f) : theme::text);
     g.strokePath (responsePath, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved,
                                                       juce::PathStrokeType::rounded));
 }
@@ -174,9 +261,9 @@ void EqView::resized()
 {
     auto area = getLocalBounds().reduced (12, 8);
     auto title = area.removeFromTop (titleHeight);
-    bypassButton.setBounds (title.removeFromRight (80));
+    bypassButton.setBounds (title.removeFromRight (90));
 
-    curve.setBounds (area.removeFromTop (juce::jmax (60, area.getHeight() * 2 / 5)));
+    curve.setBounds (area.removeFromTop (juce::jmax (60, area.getHeight() * 45 / 100)));
     area.removeFromTop (6);
 
     const auto rowHeight = area.getHeight() / 2;
@@ -217,7 +304,7 @@ void CompCurve::paint (juce::Graphics& g)
     const auto tx = toX (thresholdDb);
     g.drawLine (tx, 0.0f, tx, h, 1.0f);
 
-    // Transfer curve.
+    // Transfer curve with a soft glow.
     juce::Path curve;
     for (int px = 0; px <= (int) w; ++px)
     {
@@ -230,6 +317,9 @@ void CompCurve::paint (juce::Graphics& g)
         else
             curve.lineTo (point);
     }
+    g.setColour (theme::comp.withAlpha (0.25f));
+    g.strokePath (curve, juce::PathStrokeType (6.0f, juce::PathStrokeType::curved,
+                                               juce::PathStrokeType::rounded));
     g.setColour (theme::comp);
     g.strokePath (curve, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved,
                                                juce::PathStrokeType::rounded));
@@ -302,7 +392,7 @@ void CompressorView::resized()
 {
     auto area = getLocalBounds().reduced (12, 8);
     auto title = area.removeFromTop (titleHeight);
-    bypassButton.setBounds (title.removeFromRight (80));
+    bypassButton.setBounds (title.removeFromRight (90));
 
     auto top = area.removeFromTop (juce::jmax (80, area.getHeight() * 55 / 100));
     auto meterColumn = top.removeFromRight (54);
@@ -343,9 +433,9 @@ void ReverbView::resized()
 {
     auto area = getLocalBounds().reduced (12, 8);
     auto title = area.removeFromTop (titleHeight);
-    bypassButton.setBounds (title.removeFromRight (80));
+    bypassButton.setBounds (title.removeFromRight (90));
 
-    layoutKnobRow (area.withSizeKeepingCentre (area.getWidth(), juce::jmin (area.getHeight(), 150)),
+    layoutKnobRow (area.withSizeKeepingCentre (area.getWidth(), juce::jmin (area.getHeight(), 160)),
                    knobs);
 }
 
@@ -368,6 +458,17 @@ MasterView::MasterView (MyVST3Processor& processor) : proc (processor)
     addAndMakeVisible (inMeter);
     addAndMakeVisible (outMeter);
 
+    lufsValue.setJustificationType (juce::Justification::centredRight);
+    lufsValue.setFont (juce::FontOptions (22.0f, juce::Font::bold));
+    lufsValue.setColour (juce::Label::textColourId, theme::eq);
+    addAndMakeVisible (lufsValue);
+
+    lufsCaption.setText ("OUTPUT (LUFS)", juce::dontSendNotification);
+    lufsCaption.setJustificationType (juce::Justification::centredRight);
+    lufsCaption.setFont (juce::FontOptions (10.5f));
+    lufsCaption.setColour (juce::Label::textColourId, theme::dimText);
+    addAndMakeVisible (lufsCaption);
+
     setupBypass (*this, limBypassButton, apvts, ParamIDs::limBypass, limBypassAttachment);
 }
 
@@ -375,6 +476,11 @@ void MasterView::update()
 {
     inMeter.setLevel (proc.getInLevel());
     outMeter.setLevel (proc.getOutLevel());
+
+    const auto lufs = proc.getMomentaryLufs();
+    lufsValue.setText (lufs <= -69.0f ? juce::String ("-inf")
+                                      : juce::String (lufs, 1),
+                       juce::dontSendNotification);
 }
 
 void MasterView::paint (juce::Graphics& g)
@@ -386,19 +492,30 @@ void MasterView::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (11.0f));
     g.drawText ("IN",  inMeter.getX() - 4,  inMeter.getBottom() + 2, inMeter.getWidth() + 8,  14, juce::Justification::centred);
     g.drawText ("OUT", outMeter.getX() - 4, outMeter.getBottom() + 2, outMeter.getWidth() + 8, 14, juce::Justification::centred);
+
+    // LUFS readout box.
+    auto lufsBox = lufsValue.getBounds().getUnion (lufsCaption.getBounds()).expanded (10, 6).toFloat();
+    g.setColour (theme::panelDark);
+    g.fillRoundedRectangle (lufsBox, 5.0f);
+    g.setColour (theme::outline);
+    g.drawRoundedRectangle (lufsBox, 5.0f, 1.0f);
 }
 
 void MasterView::resized()
 {
     auto area = getLocalBounds().reduced (12, 8);
     auto title = area.removeFromTop (titleHeight);
-    limBypassButton.setBounds (title.removeFromRight (130));
+    limBypassButton.setBounds (title.removeFromRight (140));
 
-    auto meterColumn = area.removeFromRight (70).reduced (0, 8);
+    auto meterColumn = area.removeFromRight (76).reduced (0, 8);
     meterColumn.removeFromBottom (18); // room for IN/OUT captions
     const auto meterWidth = meterColumn.getWidth() / 2;
     inMeter.setBounds (meterColumn.removeFromLeft (meterWidth).reduced (6, 0));
     outMeter.setBounds (meterColumn.reduced (6, 0));
+
+    auto lufsArea = area.removeFromBottom (54).reduced (16, 4);
+    lufsCaption.setBounds (lufsArea.removeFromTop (14));
+    lufsValue.setBounds (lufsArea);
 
     layoutKnobRow (area.withSizeKeepingCentre (area.getWidth(), juce::jmin (area.getHeight(), 150)),
                    knobs);
