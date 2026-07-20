@@ -21,20 +21,24 @@ MyVST3Editor::MyVST3Editor (MyVST3Processor& p)
     masterView = new MasterView (proc);
     auto* genView = new GenView();
     auto* tracksView = new TracksView();
+    auto* libraryView = new LibraryView();
+    auto* sampleView = new SampleView (proc);
 
-    tabs.addTab ("EQ",         theme::panel, eqView,     true);
-    tabs.addTab ("Compressor", theme::panel, compView,   true);
-    tabs.addTab ("Reverb",     theme::panel, revView,    true);
-    tabs.addTab ("Master",     theme::panel, masterView, true);
-    tabs.addTab ("Generate",   theme::panel, genView,    true);
-    tabs.addTab ("Tracks",     theme::panel, tracksView, true);
+    tabs.addTab ("EQ",       theme::panel, eqView,      true);
+    tabs.addTab ("Comp",     theme::panel, compView,    true);
+    tabs.addTab ("Reverb",   theme::panel, revView,     true);
+    tabs.addTab ("Master",   theme::panel, masterView,  true);
+    tabs.addTab ("Generate", theme::panel, genView,     true);
+    tabs.addTab ("Tracks",   theme::panel, tracksView,  true);
+    tabs.addTab ("Library",  theme::panel, libraryView, true);
+    tabs.addTab ("Sample",   theme::panel, sampleView,  true);
     tabs.setTabBarDepth (30);
     tabs.setOutline (0);
     addAndMakeVisible (tabs);
 
     setResizable (true, true);
-    setResizeLimits (640, 460, 1280, 900);
-    setSize (700, 500);
+    setResizeLimits (680, 460, 1400, 900);
+    setSize (760, 520);
 
     startTimerHz (30);
 }

@@ -88,6 +88,12 @@ public:
     float getGainReductionDb() const { return grDisplay.load(); }
     float getMomentaryLufs() const { return loudness.getMomentaryLufs(); }
 
+    // Sample audition: the Sample tab hands over a buffer that gets mixed
+    // into the plugin's output until it has played through (or is stopped).
+    void startAudition (juce::AudioBuffer<float>&& buffer, double bufferSampleRate);
+    void stopAudition() { auditionActive.store (false); }
+    bool isAuditioning() const { return auditionActive.load(); }
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -106,8 +112,15 @@ private:
     juce::dsp::Limiter<float> limiter;
     LoudnessMeter loudness;
 
+    void mixAudition (juce::AudioBuffer<float>& buffer);
+
     std::array<float, 11> lastEqParams {};
     std::atomic<float> inLevel { 0.0f }, outLevel { 0.0f }, grDisplay { 0.0f };
+
+    juce::CriticalSection auditionLock;
+    juce::AudioBuffer<float> auditionBuffer;
+    double auditionSampleRate = 44100.0, auditionPosition = 0.0;
+    std::atomic<bool> auditionActive { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MyVST3Processor)
 };

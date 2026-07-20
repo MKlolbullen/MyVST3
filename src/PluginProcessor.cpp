@@ -155,6 +155,7 @@ void MyVST3Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         inLevel.store (meterLevel());
         outLevel.store (inLevel.load());
         grDisplay.store (0.0f);
+        mixAudition (buffer);
         spectrum.push (buffer);
         loudness.process (buffer);
         return;
@@ -214,8 +215,54 @@ void MyVST3Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     outputGain.process (context);
     outLevel.store (meterLevel());
 
+    mixAudition (buffer);
     spectrum.push (buffer);
     loudness.process (buffer);
+}
+
+void MyVST3Processor::startAudition (juce::AudioBuffer<float>&& buffer, double bufferSampleRate)
+{
+    const juce::ScopedLock lock (auditionLock);
+    auditionBuffer = std::move (buffer);
+    auditionSampleRate = bufferSampleRate;
+    auditionPosition = 0.0;
+    auditionActive.store (auditionBuffer.getNumSamples() > 1);
+}
+
+void MyVST3Processor::mixAudition (juce::AudioBuffer<float>& buffer)
+{
+    if (! auditionActive.load())
+        return;
+
+    // Never block the audio thread; skip a block if the UI holds the lock.
+    const juce::ScopedTryLock lock (auditionLock);
+    if (! lock.isLocked())
+        return;
+
+    const auto hostRate = getSampleRate() > 0.0 ? getSampleRate() : auditionSampleRate;
+    const auto ratio = auditionSampleRate / hostRate;
+    const auto sourceLength = auditionBuffer.getNumSamples();
+
+    for (int i = 0; i < buffer.getNumSamples(); ++i)
+    {
+        const auto position = auditionPosition + i * ratio;
+        const auto index = (int) position;
+        if (index + 1 >= sourceLength)
+        {
+            auditionActive.store (false);
+            break;
+        }
+
+        const auto frac = (float) (position - index);
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+        {
+            const auto* src = auditionBuffer.getReadPointer (
+                juce::jmin (ch, auditionBuffer.getNumChannels() - 1));
+            buffer.addSample (ch, i, (src[index] + frac * (src[index + 1] - src[index])) * 0.9f);
+        }
+    }
+
+    auditionPosition += buffer.getNumSamples() * ratio;
 }
 
 juce::AudioProcessorEditor* MyVST3Processor::createEditor()

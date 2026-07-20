@@ -51,6 +51,27 @@ One prompt, a whole arrangement. **Generate All** asks the model for a coherent 
 
 **Create Track** grows an arrangement one part at a time: pick an instrument from the dropdown (Drums, Bass, Guitar picking, Chords/Keys, Melody, Pads) and the model writes one new track that complements what's already in the list — same key and tempo, rhythmically interlocking, sent the existing tracks as context. It also works from an empty list if you just want a single drum groove or bassline. **Remove** drops a part and rewrites the full mix. API settings are shared with the Generate tab.
 
+### MIDI library
+
+![Library tab](docs/images/library.png)
+
+Everything you've saved, in one browsable view. The default sort groups files **by instrument** — and the instrument isn't guessed from the filename: each `.mid` is parsed, so drum parts are recognized by channel-10 notes, pitched parts by their General MIDI program number (bass 32–39, guitar 24–31, keys 0–23, leads 80+, pads/strings 40–55), and files with three or more note tracks land under *Arrangements*. Filename keywords are only the fallback. Alternative sorts: newest first, or by name. Select a file to preview its notes and drag it to REAPER; Delete and Open Folder do what they say. The list refreshes itself every time you switch to the tab.
+
+### Sample shaper
+
+![Sample tab](docs/images/sample.png)
+
+The audio mangling workbench. Import a WAV/AIFF/FLAC/OGG (or double-click one from the `~/Documents/MyVST3-Samples` list), then sculpt:
+
+- **Volume curve** — double-click adds a breakpoint, drag to shape, right-click removes. With enough points you can draw genuinely unusual envelopes — gates, swells, tremolo ramps. The dim shape is the original audio and the bright shape is the audio *after* the curve, so edits read instantly.
+- **Stretch** (0.25×–4×) — drag the file out longer or compress it shorter, resampler-style (pitch follows, like tape speed).
+- **Squash** — a one-knob compressor (built on the plugin's own compressor DSP, run offline) that flattens dynamics progressively, with automatic makeup gain and clip protection.
+- **Slicing** — cut into 2/4/8/16 equal slices or auto-detected **transient slices**; markers show as dashed lines on the waveform. Render writes each slice as its own WAV, and the **Drag all slices** zone drops the whole set onto REAPER in one gesture.
+- **Play/Stop** — audition the fully processed result through the plugin's output *before* rendering, so you hear the curve, stretch and squash without touching disk.
+- **Normalize** and **Reverse** round out the chain (slice markers mirror correctly when reversed).
+
+**Render** writes a new 24-bit WAV (plus slices) next to the original — sources are never overwritten. More mini-effects (pitch envelopes, filter curves, stutter) can hang off this same editor pattern later.
+
 ## Project layout
 
 ```
