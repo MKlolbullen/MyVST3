@@ -30,7 +30,7 @@ void PianoRollPreview::paint (juce::Graphics& g)
     {
         g.setColour (theme::dimText);
         g.setFont (juce::FontOptions (12.0f));
-        g.drawText ("Generated notes appear here", bounds, juce::Justification::centred);
+        g.drawText ("Generate, or double-click a library file", bounds, juce::Justification::centred);
         return;
     }
 
@@ -99,6 +99,12 @@ void MidiDragSource::mouseDrag (const juce::MouseEvent&)
 
 //==============================================================================
 
+juce::File GenView::libraryDirectory()
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+        .getChildFile ("MyVST3-MIDI");
+}
+
 GenView::GenView() : settings (makeSettingsOptions())
 {
     providerBox.addItem ("Anthropic (Claude)", 1);
@@ -116,6 +122,9 @@ GenView::GenView() : settings (makeSettingsOptions())
     setupLabel (modelLabel, "Model");
     setupLabel (endpointLabel, "Endpoint");
     setupLabel (apiKeyLabel, "API Key");
+    setupLabel (libraryLabel, "LIBRARY");
+    setupLabel (humanizeLabel, "Humanize");
+    humanizeLabel.setJustificationType (juce::Justification::centred);
 
     for (auto* editor : { &modelEditor, &endpointEditor, &apiKeyEditor })
     {
@@ -135,30 +144,59 @@ GenView::GenView() : settings (makeSettingsOptions())
 
     generateButton.setColour (juce::TextButton::buttonColourId, theme::gen.withAlpha (0.18f));
     generateButton.setColour (juce::TextButton::textColourOffId, theme::gen);
-    generateButton.onClick = [this] { startGeneration(); };
+    generateButton.onClick = [this] { startGeneration (false); };
     addAndMakeVisible (generateButton);
+
+    variationButton.onClick = [this] { startGeneration (true); };
+    variationButton.setEnabled (false);
+    variationButton.setTooltip ("Regenerate using the last prompt and the current notes as context");
+    addAndMakeVisible (variationButton);
+
+    contextToggle.setTooltip ("Send the current notes with your prompt so the model "
+                              "writes a complementary part that fits them");
+    contextToggle.setColour (juce::ToggleButton::textColourId, theme::dimText);
+    addAndMakeVisible (contextToggle);
+
+    statusLabel.setFont (juce::FontOptions (12.0f));
+    statusLabel.setColour (juce::Label::textColourId, theme::dimText);
+    addAndMakeVisible (statusLabel);
+
+    humanizeSlider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    humanizeSlider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 52, 14);
+    humanizeSlider.setRange (0.0, 100.0, 1.0);
+    humanizeSlider.setTextValueSuffix ("%");
+    humanizeSlider.setColour (juce::Slider::rotarySliderFillColourId, theme::gen);
+    humanizeSlider.onValueChange = [this] { applyHumanize (true); saveSettings(); };
+    addAndMakeVisible (humanizeSlider);
+
+    libraryList.setRowHeight (22);
+    libraryList.setColour (juce::ListBox::backgroundColourId, theme::panelDark);
+    libraryList.setColour (juce::ListBox::outlineColourId, theme::outline);
+    libraryList.setOutlineThickness (1);
+    addAndMakeVisible (libraryList);
+
+    importButton.onClick = [this] { importMidiFile(); };
+    addAndMakeVisible (importButton);
 
     saveAsButton.onClick = [this]
     {
-        if (! lastMidiFile.existsAsFile())
+        if (! workingFile.existsAsFile())
             return;
 
-        fileChooser = std::make_unique<juce::FileChooser> ("Save MIDI file",
-                                                           lastMidiFile, "*.mid");
+        fileChooser = std::make_unique<juce::FileChooser> ("Save MIDI file", workingFile, "*.mid");
         fileChooser->launchAsync (juce::FileBrowserComponent::saveMode
                                       | juce::FileBrowserComponent::canSelectFiles,
                                   [this] (const juce::FileChooser& chooser)
                                   {
                                       auto target = chooser.getResult();
                                       if (target != juce::File())
-                                          lastMidiFile.copyFileTo (target);
+                                      {
+                                          workingFile.copyFileTo (target);
+                                          refreshLibrary();
+                                      }
                                   });
     };
     addAndMakeVisible (saveAsButton);
-
-    statusLabel.setFont (juce::FontOptions (12.0f));
-    statusLabel.setColour (juce::Label::textColourId, theme::dimText);
-    addAndMakeVisible (statusLabel);
 
     addAndMakeVisible (preview);
     addAndMakeVisible (dragSource);
@@ -169,6 +207,10 @@ GenView::GenView() : settings (makeSettingsOptions())
     modelEditor.setText (settings.getValue ("model", useAnthropic ? kAnthropicModel : kOpenAiModel));
     endpointEditor.setText (settings.getValue ("endpoint", useAnthropic ? kAnthropicEndpoint : kOpenAiEndpoint));
     apiKeyEditor.setText (settings.getValue ("apiKey"));
+    lastPrompt = settings.getValue ("lastPrompt");
+    humanizeSlider.setValue (settings.getDoubleValue ("humanize", 0.0), juce::dontSendNotification);
+
+    refreshLibrary();
 }
 
 GenView::~GenView()
@@ -190,10 +232,152 @@ void GenView::saveSettings()
     settings.setValue ("model", modelEditor.getText());
     settings.setValue ("endpoint", endpointEditor.getText());
     settings.setValue ("apiKey", apiKeyEditor.getText());
+    settings.setValue ("lastPrompt", lastPrompt);
+    settings.setValue ("humanize", humanizeSlider.getValue());
     settings.saveIfNeeded();
 }
 
-void GenView::startGeneration()
+//==============================================================================
+// Library
+
+void GenView::refreshLibrary()
+{
+    libraryFiles.clear();
+    auto found = libraryDirectory().findChildFiles (juce::File::findFiles, false, "*.mid");
+    found.sort();
+    for (const auto& f : found)
+        libraryFiles.push_back (f);
+    libraryList.updateContent();
+    libraryList.repaint();
+}
+
+void GenView::paintListBoxItem (int row, juce::Graphics& g, int width, int height,
+                                bool rowIsSelected)
+{
+    if (row < 0 || row >= (int) libraryFiles.size())
+        return;
+
+    if (rowIsSelected)
+        g.fillAll (theme::gen.withAlpha (0.15f));
+
+    g.setColour (rowIsSelected ? theme::text : theme::dimText);
+    g.setFont (juce::FontOptions (12.0f));
+    g.drawText (libraryFiles[(size_t) row].getFileNameWithoutExtension(),
+                6, 0, width - 10, height, juce::Justification::centredLeft);
+}
+
+void GenView::listBoxItemDoubleClicked (int row, const juce::MouseEvent&)
+{
+    if (row < 0 || row >= (int) libraryFiles.size())
+        return;
+
+    const auto& file = libraryFiles[(size_t) row];
+    std::vector<GeneratedNote> notes;
+    double tempo = 120.0;
+
+    if (MidiGenerator::loadMidiFile (file, notes, tempo))
+    {
+        // Files we generated are safe to rewrite in place when humanizing;
+        // anything else gets an "-edit" working copy so the source survives.
+        const auto ours = file.getFileName().startsWith ("generated-");
+        setMaterial (std::move (notes), tempo, file, ours);
+        statusLabel.setColour (juce::Label::textColourId, theme::dimText);
+        statusLabel.setText ("Loaded " + file.getFileName(), juce::dontSendNotification);
+    }
+    else
+    {
+        statusLabel.setColour (juce::Label::textColourId, theme::danger);
+        statusLabel.setText ("Could not read " + file.getFileName(), juce::dontSendNotification);
+    }
+}
+
+void GenView::importMidiFile()
+{
+    fileChooser = std::make_unique<juce::FileChooser> (
+        "Import MIDI file",
+        juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.mid;*.midi");
+
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode
+                                  | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& chooser)
+                              {
+                                  auto source = chooser.getResult();
+                                  if (! source.existsAsFile())
+                                      return;
+
+                                  // Copy into the library, then load it.
+                                  auto target = libraryDirectory().getChildFile (source.getFileName())
+                                                    .getNonexistentSibling();
+                                  libraryDirectory().createDirectory();
+                                  source.copyFileTo (target);
+                                  refreshLibrary();
+
+                                  std::vector<GeneratedNote> notes;
+                                  double tempo = 120.0;
+                                  if (MidiGenerator::loadMidiFile (target, notes, tempo))
+                                  {
+                                      setMaterial (std::move (notes), tempo, target, false);
+                                      statusLabel.setColour (juce::Label::textColourId, theme::dimText);
+                                      statusLabel.setText ("Imported " + target.getFileName(),
+                                                           juce::dontSendNotification);
+                                  }
+                              });
+}
+
+//==============================================================================
+// Material handling
+
+void GenView::setMaterial (std::vector<GeneratedNote> notes, double tempoBpm,
+                           const juce::File& sourceFile, bool sourceIsOurs)
+{
+    baseNotes = std::move (notes);
+    materialTempo = tempoBpm;
+    materialSource = sourceFile;
+    materialSourceIsOurs = sourceIsOurs;
+    humanizeSeed = juce::Random::getSystemRandom().nextInt64();
+    variationButton.setEnabled (! baseNotes.empty());
+
+    applyHumanize (true);
+}
+
+void GenView::applyHumanize (bool writeFile)
+{
+    if (baseNotes.empty())
+        return;
+
+    const auto amount = (float) (humanizeSlider.getValue() / 100.0);
+    displayNotes = MidiGenerator::humanize (baseNotes, amount, humanizeSeed);
+    preview.setNotes (displayNotes);
+
+    if (! writeFile)
+        return;
+
+    if (amount <= 0.001f && materialSource.existsAsFile())
+    {
+        // Untouched material: point the drag source at the file itself.
+        workingFile = materialSource;
+    }
+    else
+    {
+        // Humanized: write a working file. Our own generated files are
+        // rewritten in place; imported files get an "-edit" sibling.
+        workingFile = materialSourceIsOurs
+            ? materialSource
+            : libraryDirectory().getChildFile (
+                  materialSource.getFileNameWithoutExtension() + "-edit.mid");
+
+        MidiGenerator::writeMidiFile (displayNotes, materialTempo, amount, humanizeSeed, workingFile);
+        if (! materialSourceIsOurs)
+            refreshLibrary();
+    }
+
+    dragSource.setFile (workingFile);
+}
+
+//==============================================================================
+// Generation
+
+void GenView::startGeneration (bool asVariation)
 {
     if (generator.isBusy())
         return;
@@ -203,12 +387,48 @@ void GenView::startGeneration()
         statusLabel.setText ("Enter your API key first.", juce::dontSendNotification);
         return;
     }
-    if (promptEditor.getText().trim().isEmpty())
+
+    auto promptText = promptEditor.getText().trim();
+    juce::String fullPrompt;
+
+    if (asVariation)
     {
-        statusLabel.setText ("Describe what you want to generate.", juce::dontSendNotification);
-        return;
+        if (baseNotes.empty())
+            return;
+        if (promptText.isEmpty())
+            promptText = lastPrompt;
+
+        fullPrompt = "Here is existing MIDI material as JSON:\n"
+                     + MidiGenerator::notesToJson (displayNotes, materialTempo)
+                     + (promptText.isNotEmpty() ? "\n\nOriginal brief: " + promptText : "")
+                     + "\n\nGenerate a VARIATION of this material: keep its character, key, "
+                       "harmony and overall structure, but vary the rhythm, voicings and "
+                       "melodic details.";
+    }
+    else if (contextToggle.getToggleState() && ! baseNotes.empty())
+    {
+        if (promptText.isEmpty())
+        {
+            statusLabel.setText ("Describe the part you want to add.", juce::dontSendNotification);
+            return;
+        }
+        fullPrompt = "Here is existing MIDI material as JSON (do NOT repeat or double it):\n"
+                     + MidiGenerator::notesToJson (displayNotes, materialTempo)
+                     + "\n\nWrite a COMPLEMENTARY part that fits this material - same key, "
+                       "same tempo, rhythmically interlocking: " + promptText;
+    }
+    else
+    {
+        if (promptText.isEmpty())
+        {
+            statusLabel.setText ("Describe what you want to generate.", juce::dontSendNotification);
+            return;
+        }
+        fullPrompt = promptText;
     }
 
+    if (promptText.isNotEmpty())
+        lastPrompt = promptText;
     saveSettings();
 
     MidiGenerator::Request request;
@@ -216,9 +436,11 @@ void GenView::startGeneration()
     request.endpoint = endpointEditor.getText().trim();
     request.model = modelEditor.getText().trim();
     request.apiKey = apiKeyEditor.getText().trim();
-    request.prompt = promptEditor.getText();
+    request.prompt = fullPrompt;
 
     generateButton.setEnabled (false);
+    variationButton.setEnabled (false);
+    statusLabel.setColour (juce::Label::textColourId, theme::dimText);
     statusLabel.setText ("Generating... (this can take a minute)", juce::dontSendNotification);
 
     generator.generate (std::move (request),
@@ -232,16 +454,28 @@ void GenView::startGeneration()
 void GenView::finishGeneration (const MidiGenerator::Result& result)
 {
     generateButton.setEnabled (true);
+    variationButton.setEnabled (! baseNotes.empty() || result.success);
     statusLabel.setColour (juce::Label::textColourId, result.success ? theme::eq : theme::danger);
     statusLabel.setText (result.message, juce::dontSendNotification);
 
-    if (result.success)
-    {
-        lastMidiFile = result.midiFile;
-        preview.setNotes (result.notes);
-        dragSource.setFile (result.midiFile);
-    }
+    if (! result.success)
+        return;
+
+    auto file = libraryDirectory().getChildFile (
+        "generated-" + juce::Time::getCurrentTime().formatted ("%Y%m%d-%H%M%S") + ".mid");
+
+    setMaterial (result.notes, result.tempoBpm, file, true);
+
+    // setMaterial only writes when humanize > 0; make sure the raw take
+    // exists on disk either way.
+    if (! file.existsAsFile())
+        MidiGenerator::writeMidiFile (displayNotes, materialTempo, 0.0f, humanizeSeed, file);
+    dragSource.setFile (workingFile = file);
+
+    refreshLibrary();
 }
+
+//==============================================================================
 
 void GenView::paint (juce::Graphics& g)
 {
@@ -278,20 +512,35 @@ void GenView::resized()
     apiKeyEditor.setBounds (rowC);
     area.removeFromTop (7);
 
-    promptEditor.setBounds (area.removeFromTop (52));
+    promptEditor.setBounds (area.removeFromTop (48));
     area.removeFromTop (7);
 
     auto rowD = area.removeFromTop (26);
-    generateButton.setBounds (rowD.removeFromLeft (110));
-    rowD.removeFromLeft (10);
+    generateButton.setBounds (rowD.removeFromLeft (96));
+    rowD.removeFromLeft (8);
+    variationButton.setBounds (rowD.removeFromLeft (96));
+    rowD.removeFromLeft (8);
+    contextToggle.setBounds (rowD.removeFromLeft (150));
+    rowD.removeFromLeft (8);
     statusLabel.setBounds (rowD);
     area.removeFromTop (7);
 
-    auto sideColumn = area.removeFromRight (110);
-    dragSource.setBounds (sideColumn.removeFromTop (juce::jmax (40, sideColumn.getHeight() - 32)));
-    sideColumn.removeFromTop (6);
-    saveAsButton.setBounds (sideColumn);
+    // Bottom: library | preview | tools column.
+    auto libraryColumn = area.removeFromLeft (160);
+    libraryLabel.setBounds (libraryColumn.removeFromTop (16));
+    importButton.setBounds (libraryColumn.removeFromBottom (24));
+    libraryColumn.removeFromBottom (5);
+    libraryList.setBounds (libraryColumn);
+    area.removeFromLeft (8);
 
+    auto toolsColumn = area.removeFromRight (104);
+    humanizeLabel.setBounds (toolsColumn.removeFromTop (14));
+    humanizeSlider.setBounds (toolsColumn.removeFromTop (76));
+    toolsColumn.removeFromTop (4);
+    saveAsButton.setBounds (toolsColumn.removeFromBottom (24));
+    toolsColumn.removeFromBottom (5);
+    dragSource.setBounds (toolsColumn);
     area.removeFromRight (8);
+
     preview.setBounds (area);
 }

@@ -1,16 +1,47 @@
 # MyVST3
 
-A Linux-compatible all-in-one channel strip / mastering VST3 for REAPER, built with [JUCE 8](https://juce.com) and CMake.
+A Linux-compatible all-in-one channel strip / mastering VST3 for REAPER, built with [JUCE 8](https://juce.com) and CMake — with an AI MIDI generator built in.
 
-The signal chain is **Input Gain → EQ → Compressor → Reverb → Limiter → Output Gain**, presented as a tabbed UI with per-section visualizations:
+The signal chain is **Input Gain → EQ → Compressor → Reverb → Limiter → Output Gain**, presented as a tabbed UI. Every section has its own bypass, all parameters are host-automatable, and the full state saves/restores with the REAPER project via the `AudioProcessorValueTreeState`.
 
-- **EQ** — 5 bands (high-pass, low shelf, two peaks, high shelf) with a real-time FFT spectrum analyser behind the frequency-response curve
-- **Compressor** — custom soft-knee, stereo-linked compressor with a transfer-curve display and animated gain-reduction meter
-- **Reverb** — size, damping, width, mix
-- **Master** — input/output gain, brickwall limiter (ceiling + release), LED-segment in/out meters, and a momentary LUFS readout (K-weighted per ITU-R BS.1770)
-- **Generate** — an AI MIDI generator: describe what you want ("a moody 8-bar lo-fi progression in F minor"), and it produces a `.mid` file you drag straight onto a REAPER track. Bring your own LLM API key — Anthropic (default, `claude-opus-4-8`) or any OpenAI-compatible endpoint.
+## The sections
 
-Every section has its own bypass, all parameters are host-automatable, and the full state saves/restores with the REAPER project via the `AudioProcessorValueTreeState`.
+### Equalizer
+
+![EQ tab](docs/images/eq.png)
+
+Five bands — high-pass, low shelf, two parametric peaks, high shelf — with a real-time FFT spectrum analyser (2048-point, peak-hold with decay) rendered behind the combined frequency-response curve. The white curve recomputes live as you turn knobs, so you see your EQ moves against the actual signal.
+
+### Compressor
+
+![Compressor tab](docs/images/compressor.png)
+
+A custom soft-knee, stereo-linked compressor (written from scratch in `dsp/GRCompressor.h` so it can expose its gain reduction for metering). The display shows the transfer curve with the threshold marker and knee, next to an animated gain-reduction meter with a numeric readout.
+
+### Reverb
+
+![Reverb tab](docs/images/reverb.png)
+
+Room size, damping, stereo width, and dry/wet mix.
+
+### Master
+
+![Master tab](docs/images/master.png)
+
+Input/output gain, a brickwall limiter (ceiling + release), LED-segment stereo in/out meters, and a momentary **LUFS** readout (K-weighted per ITU-R BS.1770).
+
+### AI MIDI generator
+
+![Generate tab](docs/images/generate.png)
+
+Describe what you want — *"a moody 8-bar lo-fi chord progression in F minor with a slow melody on top"* — and the plugin asks an LLM to compose it, previews the result on a piano roll, and writes a standard `.mid` file you **drag straight onto a REAPER track**. Bring your own API key: Anthropic (default, `claude-opus-4-8`) or any OpenAI-compatible endpoint (which includes local servers such as Ollama).
+
+- **Variation** — regenerates using the last prompt with the current notes sent as context: same character and harmony, new rhythm/voicings/details.
+- **Send as context** — flips the Generate button into "complementary part" mode: the current material goes along with your prompt, and the model writes a part that fits it (e.g. load a chord progression, ask for a bassline).
+- **Humanize** — non-destructive timing/length/velocity jitter, plus sustain-pedal (CC64) events whose pressure varies per bar. Turn it back to 0 and the original performance returns.
+- **Library** — every result lands in `~/Documents/MyVST3-MIDI/` and shows up in the list; double-click to reload one. **Import...** copies an external `.mid` into the library so you can humanize it or use it as context. Imported files are never overwritten — edits go to an `-edit` sibling.
+
+Notes on keys and files: the API key is stored (plain text) in `~/.config/MyVST3/MyVST3.settings` — machine-local, never in the plugin state or your REAPER project files. The Anthropic path uses structured outputs (a JSON schema) so responses are guaranteed parseable; OpenAI-compatible endpoints are prompted for strict JSON and parsed defensively.
 
 ## Project layout
 
@@ -22,17 +53,11 @@ src/
   dsp/GRCompressor.h      # custom compressor exposing gain reduction for the meter
   dsp/SpectrumSource.h    # audio-thread FFT block collector for the analyser
   dsp/LoudnessMeter.h     # K-weighted momentary LUFS
-  ai/MidiGenerator.*      # background-thread LLM call -> .mid file
+  ai/MidiGenerator.*      # background-thread LLM call + MIDI file I/O + humanize
   ui/Theme.h              # colors, LookAndFeel (glossy knobs, pill toggles), LedMeter
   ui/Views.*              # EqView, CompressorView, ReverbView, MasterView
-  ui/GenView.*            # AI MIDI generator tab (piano roll preview, drag source)
+  ui/GenView.*            # AI MIDI generator tab (library, piano roll, drag source)
 ```
-
-## AI MIDI generation notes
-
-- The API key is stored (plain text) in `~/.config/MyVST3/MyVST3.settings` on Linux — machine-local, never in the plugin state or your REAPER project files.
-- Generated files land in `~/Documents/MyVST3-MIDI/`; drag the dashed zone onto a REAPER track, or use "Save As...".
-- The Anthropic path uses structured outputs (a JSON schema) so responses are guaranteed parseable; OpenAI-compatible endpoints (including local servers like Ollama with an OpenAI facade) are prompted for strict JSON and parsed defensively.
 
 ## Building on Linux
 
@@ -71,7 +96,7 @@ A standalone app is also built (`build/MyVST3_artefacts/Release/Standalone/MyVST
 
 - **New parameters**: add them in `createParameterLayout()` (PluginProcessor.cpp), give them an ID in `ParamIDs`, attach a control in the relevant view. State saving comes for free via the APVTS.
 - **New sections**: add a module to the chain in `processBlock()`, create a view in `src/ui/Views.*`, and register it as a tab in `PluginEditor.cpp`; `juce::dsp` (already linked) has more building blocks (convolution, oscillators, waveshapers, delay lines).
-- **Better analysers**: the EQ curve and GR meter show the pattern — the processor publishes atomics, the UI polls them on a timer. A spectrum analyser (FFT of the output) drops into the same structure.
+- **Better analysers**: the spectrum, GR meter, and LUFS readout show the pattern — the processor publishes lock-free data, the UI polls it on a timer.
 - **More formats**: add `LV2` to `FORMATS` in CMakeLists.txt (REAPER also loads LV2 on Linux), or CLAP via [clap-juce-extensions](https://github.com/free-audio/clap-juce-extensions). macOS/Windows builds need no code changes — JUCE handles the platform layer.
 - **REAPER-specific integration**: VST3 plugins can access REAPER's extension API for embedded UI, FX param naming, etc. — see JUCE's `VST3ClientExtensions` and REAPER's [reaper_plugin_fx_embed.h](https://github.com/justinfrankel/reaper-sdk).
 

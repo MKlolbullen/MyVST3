@@ -110,7 +110,7 @@ MidiGenerator::Result MidiGenerator::performRequest() const
                                               .withStatusCode (&statusCode));
 
     if (stream == nullptr)
-        return { false, "Could not connect to " + request.endpoint, {}, {}, 0.0 };
+        return { false, "Could not connect to " + request.endpoint, {}, 0.0 };
 
     const auto responseText = stream->readEntireStreamAsString();
     const auto response = juce::JSON::parse (responseText);
@@ -120,14 +120,14 @@ MidiGenerator::Result MidiGenerator::performRequest() const
         auto errorMessage = response["error"]["message"].toString();
         if (errorMessage.isEmpty())
             errorMessage = responseText.substring (0, 300);
-        return { false, "API error (" + juce::String (statusCode) + "): " + errorMessage, {}, {}, 0.0 };
+        return { false, "API error (" + juce::String (statusCode) + "): " + errorMessage, {}, 0.0 };
     }
 
     juce::String text;
     if (request.useAnthropic)
     {
         if (response["stop_reason"].toString() == "refusal")
-            return { false, "The model declined this request.", {}, {}, 0.0 };
+            return { false, "The model declined this request.", {}, 0.0 };
 
         for (const auto& block : *response["content"].getArray())
             if (block["type"].toString() == "text")
@@ -139,7 +139,7 @@ MidiGenerator::Result MidiGenerator::performRequest() const
     }
 
     if (text.isEmpty())
-        return { false, "Empty response from the model.", {}, {}, 0.0 };
+        return { false, "Empty response from the model.", {}, 0.0 };
 
     return parseModelOutput (text);
 }
@@ -159,7 +159,7 @@ MidiGenerator::Result MidiGenerator::parseModelOutput (const juce::String& text)
     const auto* notesArray = parsed["notes"].getArray();
 
     if (notesArray == nullptr || notesArray->isEmpty())
-        return { false, "Could not parse notes from the model's response.", {}, {}, 0.0 };
+        return { false, "Could not parse notes from the model's response.", {}, 0.0 };
 
     Result result;
     result.tempoBpm = juce::jlimit (20.0, 300.0, double (parsed.getProperty ("tempoBpm", 120.0)));
@@ -177,40 +177,154 @@ MidiGenerator::Result MidiGenerator::parseModelOutput (const juce::String& text)
             break;
     }
 
-    // Render to a standard MIDI file.
+    result.success = true;
+    result.message = juce::String (result.notes.size()) + " notes at "
+                     + juce::String (result.tempoBpm, 1) + " BPM";
+    return result;
+}
+
+//==============================================================================
+// MIDI utilities
+
+std::vector<GeneratedNote> MidiGenerator::humanize (const std::vector<GeneratedNote>& notes,
+                                                    float amount01, juce::int64 seed)
+{
+    if (amount01 <= 0.001f)
+        return notes;
+
+    juce::Random rng (seed);
+    auto out = notes;
+
+    for (auto& note : out)
+    {
+        // Timing drift up to ~1/25 beat, length variation up to +/-25%,
+        // velocity variation up to +/-14 - all scaled by the knob.
+        note.startBeats = juce::jmax (0.0, note.startBeats
+            + (rng.nextDouble() * 2.0 - 1.0) * 0.04 * amount01);
+        note.lengthBeats = juce::jlimit (0.05, 64.0, note.lengthBeats
+            * (1.0 + (rng.nextDouble() * 2.0 - 1.0) * 0.25 * amount01));
+        note.velocity = juce::jlimit (1, 127, note.velocity
+            + juce::roundToInt ((rng.nextFloat() * 2.0f - 1.0f) * 14.0f * amount01));
+    }
+    return out;
+}
+
+bool MidiGenerator::writeMidiFile (const std::vector<GeneratedNote>& notes, double tempoBpm,
+                                   float humanizeAmount01, juce::int64 seed,
+                                   const juce::File& target)
+{
+    if (notes.empty())
+        return false;
+
     juce::MidiFile midiFile;
     midiFile.setTicksPerQuarterNote (960);
 
     juce::MidiMessageSequence sequence;
-    sequence.addEvent (juce::MidiMessage::tempoMetaEvent (int (60000000.0 / result.tempoBpm)), 0.0);
+    sequence.addEvent (juce::MidiMessage::tempoMetaEvent (
+                           int (60000000.0 / juce::jlimit (20.0, 300.0, tempoBpm))), 0.0);
 
-    for (const auto& note : result.notes)
+    auto endBeat = 0.0;
+    for (const auto& note : notes)
     {
         sequence.addEvent (juce::MidiMessage::noteOn (1, note.pitch, (juce::uint8) note.velocity),
                            note.startBeats * 960.0);
         sequence.addEvent (juce::MidiMessage::noteOff (1, note.pitch),
                            (note.startBeats + note.lengthBeats) * 960.0);
+        endBeat = juce::jmax (endBeat, note.startBeats + note.lengthBeats);
     }
+
+    // Humanized sustain pedal: press at each bar with varying pressure,
+    // release just before the next bar line.
+    if (humanizeAmount01 > 0.001f)
+    {
+        juce::Random rng (seed ^ 0x5EDA1);
+        for (double bar = 0.0; bar < endBeat; bar += 4.0)
+        {
+            const auto pressure = juce::jlimit (64, 127,
+                96 + juce::roundToInt ((rng.nextFloat() * 2.0f - 1.0f) * 31.0f * humanizeAmount01));
+            const auto pressTime = juce::jmax (0.0, bar + rng.nextDouble() * 0.06 * humanizeAmount01);
+
+            sequence.addEvent (juce::MidiMessage::controllerEvent (1, 64, pressure), pressTime * 960.0);
+            sequence.addEvent (juce::MidiMessage::controllerEvent (1, 64, 0),
+                               (juce::jmin (bar + 4.0, endBeat) - 0.05) * 960.0);
+        }
+    }
+
     sequence.updateMatchedPairs();
     midiFile.addTrack (sequence);
 
-    auto outDir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
-                      .getChildFile ("MyVST3-MIDI");
-    outDir.createDirectory();
-    auto outFile = outDir.getChildFile ("generated-"
-                                        + juce::Time::getCurrentTime().formatted ("%Y%m%d-%H%M%S")
-                                        + ".mid");
-
-    juce::FileOutputStream out (outFile);
+    target.getParentDirectory().createDirectory();
+    target.deleteFile();
+    juce::FileOutputStream out (target);
     if (! out.openedOk())
-        return { false, "Could not write " + outFile.getFullPathName(), {}, {}, 0.0 };
+        return false;
 
     midiFile.writeTo (out);
     out.flush();
+    return true;
+}
 
-    result.success = true;
-    result.midiFile = outFile;
-    result.message = juce::String (result.notes.size()) + " notes at "
-                     + juce::String (result.tempoBpm, 1) + " BPM";
-    return result;
+bool MidiGenerator::loadMidiFile (const juce::File& source,
+                                  std::vector<GeneratedNote>& notes, double& tempoBpm)
+{
+    juce::FileInputStream in (source);
+    juce::MidiFile midiFile;
+    if (! in.openedOk() || ! midiFile.readFrom (in))
+        return false;
+
+    const auto timeFormat = midiFile.getTimeFormat();
+    if (timeFormat <= 0)   // SMPTE time not supported
+        return false;
+    const auto ppq = (double) timeFormat;
+
+    notes.clear();
+    tempoBpm = 120.0;
+
+    for (int track = 0; track < midiFile.getNumTracks(); ++track)
+    {
+        auto sequence = *midiFile.getTrack (track);
+        sequence.updateMatchedPairs();
+
+        for (int i = 0; i < sequence.getNumEvents(); ++i)
+        {
+            const auto* event = sequence.getEventPointer (i);
+            const auto& msg = event->message;
+
+            if (msg.isTempoMetaEvent())
+                tempoBpm = juce::jlimit (20.0, 300.0, 60.0 / msg.getTempoSecondsPerQuarterNote());
+
+            if (msg.isNoteOn() && event->noteOffObject != nullptr)
+            {
+                GeneratedNote note;
+                note.pitch = msg.getNoteNumber();
+                note.velocity = juce::jmax (1, (int) msg.getVelocity());
+                note.startBeats = msg.getTimeStamp() / ppq;
+                note.lengthBeats = juce::jmax (0.05,
+                    (event->noteOffObject->message.getTimeStamp() - msg.getTimeStamp()) / ppq);
+                notes.push_back (note);
+
+                if (notes.size() >= 2000)
+                    return true;
+            }
+        }
+    }
+    return ! notes.empty();
+}
+
+juce::String MidiGenerator::notesToJson (const std::vector<GeneratedNote>& notes,
+                                         double tempoBpm, int maxNotes)
+{
+    juce::Array<juce::var> noteArray;
+    for (const auto& n : notes)
+    {
+        noteArray.add (makeObject ({ { "pitch", n.pitch },
+                                     { "startBeats", n.startBeats },
+                                     { "lengthBeats", n.lengthBeats },
+                                     { "velocity", n.velocity } }));
+        if (noteArray.size() >= maxNotes)
+            break;
+    }
+    return juce::JSON::toString (makeObject ({ { "tempoBpm", tempoBpm },
+                                               { "notes", juce::var (noteArray) } }),
+                                 true);
 }
