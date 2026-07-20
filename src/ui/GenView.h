@@ -23,14 +23,30 @@ private:
 class MidiDragSource : public juce::Component
 {
 public:
-    void setFile (juce::File f) { file = std::move (f); repaint(); }
+    void setFile (const juce::File& f)
+    {
+        filePaths.clear();
+        if (f.existsAsFile())
+            filePaths.add (f.getFullPathName());
+        repaint();
+    }
+
+    void setFiles (const juce::Array<juce::File>& fs)
+    {
+        filePaths.clear();
+        for (const auto& f : fs)
+            if (f.existsAsFile())
+                filePaths.add (f.getFullPathName());
+        repaint();
+    }
+
     void setCaption (juce::String text) { caption = std::move (text); repaint(); }
 
     void paint (juce::Graphics& g) override;
     void mouseDrag (const juce::MouseEvent&) override;
 
 private:
-    juce::File file;
+    juce::StringArray filePaths;
     juce::String caption { "Drag MIDI\nto REAPER" };
     bool dragStarted = false;
 

@@ -70,7 +70,7 @@ void PianoRollPreview::paint (juce::Graphics& g)
 void MidiDragSource::paint (juce::Graphics& g)
 {
     auto bounds = getLocalBounds().toFloat().reduced (1.0f);
-    const auto enabled = file.existsAsFile();
+    const auto enabled = ! filePaths.isEmpty();
 
     g.setColour (enabled ? theme::gen.withAlpha (0.12f) : theme::panelDark);
     g.fillRoundedRectangle (bounds, 6.0f);
@@ -90,11 +90,11 @@ void MidiDragSource::paint (juce::Graphics& g)
 
 void MidiDragSource::mouseDrag (const juce::MouseEvent&)
 {
-    if (dragStarted || ! file.existsAsFile())
+    if (dragStarted || filePaths.isEmpty())
         return;
 
     dragStarted = true;
-    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this);
+    juce::DragAndDropContainer::performExternalDragDropOfFiles (filePaths, false, this);
 }
 
 //==============================================================================

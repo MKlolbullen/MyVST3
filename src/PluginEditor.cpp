@@ -22,7 +22,7 @@ MyVST3Editor::MyVST3Editor (MyVST3Processor& p)
     auto* genView = new GenView();
     auto* tracksView = new TracksView();
     auto* libraryView = new LibraryView();
-    auto* sampleView = new SampleView();
+    auto* sampleView = new SampleView (proc);
 
     tabs.addTab ("EQ",       theme::panel, eqView,      true);
     tabs.addTab ("Comp",     theme::panel, compView,    true);

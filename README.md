@@ -61,7 +61,16 @@ Everything you've saved, in one browsable view. The default sort groups files **
 
 ![Sample tab](docs/images/sample.png)
 
-The first audio tool: draw a **volume curve** over a sample. Import a WAV/AIFF/FLAC/OGG (or double-click one from the `~/Documents/MyVST3-Samples` list), then sculpt: double-click adds a breakpoint, drag to shape, right-click removes. With enough points you can draw genuinely unusual envelopes — gates, swells, tremolo ramps, reverse-feeling fades. The dim shape is the original audio and the bright shape is the audio *after* the curve, so edits read instantly. **Render** writes a new 24-bit WAV (with optional **Normalize** and **Reverse**) next to the original — sources are never overwritten — and arms the drag zone for REAPER. More mini-effects (pitch envelopes, filter curves, stutter/slice) can hang off this same editor pattern later.
+The audio mangling workbench. Import a WAV/AIFF/FLAC/OGG (or double-click one from the `~/Documents/MyVST3-Samples` list), then sculpt:
+
+- **Volume curve** — double-click adds a breakpoint, drag to shape, right-click removes. With enough points you can draw genuinely unusual envelopes — gates, swells, tremolo ramps. The dim shape is the original audio and the bright shape is the audio *after* the curve, so edits read instantly.
+- **Stretch** (0.25×–4×) — drag the file out longer or compress it shorter, resampler-style (pitch follows, like tape speed).
+- **Squash** — a one-knob compressor (built on the plugin's own compressor DSP, run offline) that flattens dynamics progressively, with automatic makeup gain and clip protection.
+- **Slicing** — cut into 2/4/8/16 equal slices or auto-detected **transient slices**; markers show as dashed lines on the waveform. Render writes each slice as its own WAV, and the **Drag all slices** zone drops the whole set onto REAPER in one gesture.
+- **Play/Stop** — audition the fully processed result through the plugin's output *before* rendering, so you hear the curve, stretch and squash without touching disk.
+- **Normalize** and **Reverse** round out the chain (slice markers mirror correctly when reversed).
+
+**Render** writes a new 24-bit WAV (plus slices) next to the original — sources are never overwritten. More mini-effects (pitch envelopes, filter curves, stutter) can hang off this same editor pattern later.
 
 ## Project layout
 
