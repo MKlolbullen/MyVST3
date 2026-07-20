@@ -1,87 +1,65 @@
 #include "PluginEditor.h"
 
-void LevelMeter::paint (juce::Graphics& g)
+MyVST3Editor::MyVST3Editor (MyVST3Processor& p)
+    : AudioProcessorEditor (p),
+      proc (p)
 {
-    auto bounds = getLocalBounds().toFloat();
+    setLookAndFeel (&lookAndFeel);
 
-    g.setColour (juce::Colours::black.withAlpha (0.6f));
-    g.fillRoundedRectangle (bounds, 3.0f);
-
-    // Map RMS to dB so the meter feels natural.
-    auto db = juce::Decibels::gainToDecibels (level, -60.0f);
-    auto proportion = juce::jmap (db, -60.0f, 0.0f, 0.0f, 1.0f);
-    proportion = juce::jlimit (0.0f, 1.0f, proportion);
-
-    auto fill = bounds.removeFromBottom (bounds.getHeight() * proportion);
-    g.setColour (db > -6.0f ? juce::Colours::orange : juce::Colours::limegreen);
-    g.fillRoundedRectangle (fill, 3.0f);
-}
-
-MainView::MainView (MyVST3Processor& processor)
-    : proc (processor),
-      gainAttachment (proc.apvts, ParamIDs::gain, gainSlider),
-      bypassAttachment (proc.apvts, ParamIDs::bypass, bypassButton)
-{
-    gainSlider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-    gainSlider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 90, 22);
-    gainSlider.setTextValueSuffix (" dB");
-    addAndMakeVisible (gainSlider);
-
-    gainLabel.setText ("Gain", juce::dontSendNotification);
-    gainLabel.setJustificationType (juce::Justification::centred);
-    addAndMakeVisible (gainLabel);
+    titleLabel.setText ("MyVST3", juce::dontSendNotification);
+    titleLabel.setFont (juce::FontOptions (18.0f, juce::Font::bold));
+    titleLabel.setColour (juce::Label::textColourId, theme::text);
+    addAndMakeVisible (titleLabel);
 
     addAndMakeVisible (bypassButton);
-    addAndMakeVisible (meter);
-}
+    bypassAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        proc.apvts, ParamIDs::bypass, bypassButton);
 
-void MainView::paint (juce::Graphics& g)
-{
-    g.fillAll (juce::Colour (0xff2a2a35));
+    eqView     = new EqView (proc);
+    compView   = new CompressorView (proc);
+    auto* revView = new ReverbView (proc);
+    masterView = new MasterView (proc);
 
-    auto header = getLocalBounds().removeFromTop (36).toFloat();
-    g.setColour (juce::Colour (0xff1c1c24));
-    g.fillRect (header);
-
-    g.setColour (juce::Colours::white);
-    g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
-    g.drawText ("MyVST3", header.reduced (12.0f, 0.0f), juce::Justification::centredLeft);
-}
-
-void MainView::resized()
-{
-    auto area = getLocalBounds();
-    area.removeFromTop (36); // header
-    area.reduce (16, 16);
-
-    meter.setBounds (area.removeFromRight (28));
-    area.removeFromRight (12);
-
-    bypassButton.setBounds (area.removeFromBottom (28));
-    gainLabel.setBounds (area.removeFromTop (24));
-    gainSlider.setBounds (area.reduced (10));
-}
-
-MyVST3Editor::MyVST3Editor (MyVST3Processor& processor)
-    : AudioProcessorEditor (processor),
-      proc (processor),
-      mainView (processor)
-{
-    addAndMakeVisible (mainView);
+    tabs.addTab ("EQ",         theme::panel, eqView,     true);
+    tabs.addTab ("Compressor", theme::panel, compView,   true);
+    tabs.addTab ("Reverb",     theme::panel, revView,    true);
+    tabs.addTab ("Master",     theme::panel, masterView, true);
+    tabs.setTabBarDepth (30);
+    tabs.setOutline (0);
+    addAndMakeVisible (tabs);
 
     setResizable (true, true);
-    setResizeLimits (260, 220, 800, 600);
-    setSize (320, 280);
+    setResizeLimits (600, 420, 1200, 840);
+    setSize (680, 480);
 
     startTimerHz (30);
 }
 
+MyVST3Editor::~MyVST3Editor()
+{
+    setLookAndFeel (nullptr);
+}
+
+void MyVST3Editor::paint (juce::Graphics& g)
+{
+    g.fillAll (theme::background);
+    g.setColour (theme::header);
+    g.fillRect (getLocalBounds().removeFromTop (38));
+}
+
 void MyVST3Editor::resized()
 {
-    mainView.setBounds (getLocalBounds());
+    auto area = getLocalBounds();
+    auto headerArea = area.removeFromTop (38);
+    titleLabel.setBounds (headerArea.removeFromLeft (160).reduced (12, 4));
+    bypassButton.setBounds (headerArea.removeFromRight (90).reduced (4, 7));
+
+    tabs.setBounds (area);
 }
 
 void MyVST3Editor::timerCallback()
 {
-    mainView.updateMeter (proc.getRmsLevel());
+    eqView->update();
+    compView->update();
+    masterView->update();
 }

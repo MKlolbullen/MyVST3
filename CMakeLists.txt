@@ -33,6 +33,7 @@ target_sources(MyVST3
     PRIVATE
         src/PluginProcessor.cpp
         src/PluginEditor.cpp
+        src/ui/Views.cpp
 )
 
 target_compile_definitions(MyVST3

@@ -1,16 +1,26 @@
 # MyVST3
 
-A Linux-compatible VST3 audio plugin for REAPER, built with [JUCE 8](https://juce.com) and CMake.
+A Linux-compatible all-in-one channel strip / mastering VST3 for REAPER, built with [JUCE 8](https://juce.com) and CMake.
 
-The starter plugin is a stereo gain effect with a custom UI (rotary gain knob, bypass, live RMS meter). It is deliberately small but structured so it can grow: parameters live in an `AudioProcessorValueTreeState`, the UI is a self-contained `MainView` component, and the build can export more formats later.
+The signal chain is **Input Gain → EQ → Compressor → Reverb → Limiter → Output Gain**, presented as a tabbed UI with per-section visualizations:
+
+- **EQ** — 5 bands (high-pass, low shelf, two peaks, high shelf) with a live frequency-response curve
+- **Compressor** — custom soft-knee, stereo-linked compressor with a transfer-curve display and animated gain-reduction meter
+- **Reverb** — size, damping, width, mix
+- **Master** — input/output gain, brickwall limiter (ceiling + release), and in/out level meters
+
+Every section has its own bypass, all parameters are host-automatable, and the full state saves/restores with the REAPER project via the `AudioProcessorValueTreeState`.
 
 ## Project layout
 
 ```
-CMakeLists.txt          # build config; JUCE is fetched automatically
+CMakeLists.txt            # build config; JUCE is fetched automatically
 src/
-  PluginProcessor.*     # audio/DSP side: parameters, processBlock, state save/load
-  PluginEditor.*        # UI side: MainView (knob, bypass, meter)
+  PluginProcessor.*       # signal chain, parameters, state save/load
+  PluginEditor.*          # editor shell: header bar + tabs
+  dsp/GRCompressor.h      # custom compressor exposing gain reduction for the meter
+  ui/Theme.h              # colors, LookAndFeel (arc knobs), LabeledKnob, LevelMeter
+  ui/Views.*              # EqView, CompressorView, ReverbView, MasterView
 ```
 
 ## Building on Linux
@@ -48,9 +58,9 @@ A standalone app is also built (`build/MyVST3_artefacts/Release/Standalone/MyVST
 
 ## Where to extend
 
-- **New parameters**: add them in `createParameterLayout()` (PluginProcessor.cpp), give them an ID in `ParamIDs`, attach a control in `MainView`. State saving comes for free via the APVTS.
-- **DSP**: `processBlock()` is the audio entry point; `juce::dsp` (already linked) has filters, convolution, oscillators, compressors, etc.
-- **More views**: `MainView` is a plain component owned by the editor — swap it for a `TabbedComponent` or add sibling views when the UI grows.
+- **New parameters**: add them in `createParameterLayout()` (PluginProcessor.cpp), give them an ID in `ParamIDs`, attach a control in the relevant view. State saving comes for free via the APVTS.
+- **New sections**: add a module to the chain in `processBlock()`, create a view in `src/ui/Views.*`, and register it as a tab in `PluginEditor.cpp`; `juce::dsp` (already linked) has more building blocks (convolution, oscillators, waveshapers, delay lines).
+- **Better analysers**: the EQ curve and GR meter show the pattern — the processor publishes atomics, the UI polls them on a timer. A spectrum analyser (FFT of the output) drops into the same structure.
 - **More formats**: add `LV2` to `FORMATS` in CMakeLists.txt (REAPER also loads LV2 on Linux), or CLAP via [clap-juce-extensions](https://github.com/free-audio/clap-juce-extensions). macOS/Windows builds need no code changes — JUCE handles the platform layer.
 - **REAPER-specific integration**: VST3 plugins can access REAPER's extension API for embedded UI, FX param naming, etc. — see JUCE's `VST3ClientExtensions` and REAPER's [reaper_plugin_fx_embed.h](https://github.com/justinfrankel/reaper-sdk).
 
