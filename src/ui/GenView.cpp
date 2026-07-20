@@ -84,7 +84,7 @@ void MidiDragSource::paint (juce::Graphics& g)
 
     g.setColour (enabled ? theme::text : theme::dimText);
     g.setFont (juce::FontOptions (12.0f));
-    g.drawFittedText (enabled ? "Drag MIDI\nto REAPER" : "No MIDI yet",
+    g.drawFittedText (enabled ? caption : "No MIDI yet",
                       getLocalBounds().reduced (6), juce::Justification::centred, 3);
 }
 

@@ -24,12 +24,14 @@ class MidiDragSource : public juce::Component
 {
 public:
     void setFile (juce::File f) { file = std::move (f); repaint(); }
+    void setCaption (juce::String text) { caption = std::move (text); repaint(); }
 
     void paint (juce::Graphics& g) override;
     void mouseDrag (const juce::MouseEvent&) override;
 
 private:
     juce::File file;
+    juce::String caption { "Drag MIDI\nto REAPER" };
     bool dragStarted = false;
 
     void mouseUp (const juce::MouseEvent&) override { dragStarted = false; }

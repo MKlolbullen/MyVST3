@@ -20,12 +20,14 @@ MyVST3Editor::MyVST3Editor (MyVST3Processor& p)
     auto* revView = new ReverbView (proc);
     masterView = new MasterView (proc);
     auto* genView = new GenView();
+    auto* tracksView = new TracksView();
 
     tabs.addTab ("EQ",         theme::panel, eqView,     true);
     tabs.addTab ("Compressor", theme::panel, compView,   true);
     tabs.addTab ("Reverb",     theme::panel, revView,    true);
     tabs.addTab ("Master",     theme::panel, masterView, true);
     tabs.addTab ("Generate",   theme::panel, genView,    true);
+    tabs.addTab ("Tracks",     theme::panel, tracksView, true);
     tabs.setTabBarDepth (30);
     tabs.setOutline (0);
     addAndMakeVisible (tabs);

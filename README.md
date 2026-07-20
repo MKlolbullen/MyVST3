@@ -43,6 +43,14 @@ Describe what you want — *"a moody 8-bar lo-fi chord progression in F minor wi
 
 Notes on keys and files: the API key is stored (plain text) in `~/.config/MyVST3/MyVST3.settings` — machine-local, never in the plugin state or your REAPER project files. The Anthropic path uses structured outputs (a JSON schema) so responses are guaranteed parseable; OpenAI-compatible endpoints are prompted for strict JSON and parsed defensively.
 
+### Multi-track arranger
+
+![Tracks tab](docs/images/tracks.png)
+
+One prompt, a whole arrangement. **Generate All** asks the model for a coherent set of parts (typically drums + bass + chords/picking + melody), each landing as its own `.mid` file in the library — drums on MIDI channel 10 with GM drum-map pitches, pitched tracks with fitting General MIDI program numbers. The track list shows each part with a colored role chip; select one to preview it and drag just that part to a REAPER track, or use **Drag ALL tracks** for the combined format-1 file (one REAPER track per part).
+
+**Create Track** grows an arrangement one part at a time: pick an instrument from the dropdown (Drums, Bass, Guitar picking, Chords/Keys, Melody, Pads) and the model writes one new track that complements what's already in the list — same key and tempo, rhythmically interlocking, sent the existing tracks as context. It also works from an empty list if you just want a single drum groove or bassline. **Remove** drops a part and rewrites the full mix. API settings are shared with the Generate tab.
+
 ## Project layout
 
 ```

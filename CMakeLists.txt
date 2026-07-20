@@ -36,6 +36,7 @@ target_sources(MyVST3
         src/PluginEditor.cpp
         src/ui/Views.cpp
         src/ui/GenView.cpp
+        src/ui/TracksView.cpp
         src/ai/MidiGenerator.cpp
 )
 
