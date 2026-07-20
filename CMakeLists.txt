@@ -39,6 +39,7 @@ target_sources(MyVST3
         src/ui/TracksView.cpp
         src/ui/LibraryView.cpp
         src/ui/SampleView.cpp
+        src/ui/TapView.cpp
         src/ai/MidiGenerator.cpp
 )
 

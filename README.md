@@ -51,6 +51,14 @@ One prompt, a whole arrangement. **Generate All** asks the model for a coherent 
 
 **Create Track** grows an arrangement one part at a time: pick an instrument from the dropdown (Drums, Bass, Guitar picking, Chords/Keys, Melody, Pads) and the model writes one new track that complements what's already in the list — same key and tempo, rhythmically interlocking, sent the existing tracks as context. It also works from an empty list if you just want a single drum groove or bassline. **Remove** drops a part and rewrites the full mix. API settings are shared with the Generate tab.
 
+### Tap pattern
+
+![Tap tab](docs/images/tap.png)
+
+Got a beat in your head? Tap it in, Superior-Drummer-style. Arm an articulation — Kick, Snare, Rimshot, Clap, Hats, Ride, Crash, Toms — by clicking its pad or pressing its number key (**1–0**), hit **Record**, and after a one-bar click count-in, tap your pattern with the pad or the **spacebar**. While you record, any layers you've already tapped play back through the plugin (synthesized drum voicings), so you build the groove layer by layer: kick first, snare over it, hats on top. Taps snap to the quantize grid (1/8, 1/16, 1/32, or off), the pattern shows on a drum-grid display, and every change rewrites a channel-10 `.mid` ready to drag into REAPER (it shows up in the Library too).
+
+Then **Expand (AI)** sends your tapped groove to the model with instructions to keep it as the core and grow it into a full 8-bar performance — ghost notes, hi-hat detail, velocity dynamics, a fill at the end. The screenshot above is exactly that: a tapped quarter-note kick + backbeat snare, expanded into a 101-note performance. **Play** auditions the pattern through the plugin output at any point.
+
 ### MIDI library
 
 ![Library tab](docs/images/library.png)
