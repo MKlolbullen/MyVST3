@@ -23,6 +23,7 @@ MyVST3Editor::MyVST3Editor (MyVST3Processor& p)
     auto* tracksView = new TracksView();
     auto* libraryView = new LibraryView();
     auto* sampleView = new SampleView (proc);
+    auto* tapView = new TapView (proc);
 
     tabs.addTab ("EQ",       theme::panel, eqView,      true);
     tabs.addTab ("Comp",     theme::panel, compView,    true);
@@ -30,6 +31,7 @@ MyVST3Editor::MyVST3Editor (MyVST3Processor& p)
     tabs.addTab ("Master",   theme::panel, masterView,  true);
     tabs.addTab ("Generate", theme::panel, genView,     true);
     tabs.addTab ("Tracks",   theme::panel, tracksView,  true);
+    tabs.addTab ("Tap",      theme::panel, tapView,     true);
     tabs.addTab ("Library",  theme::panel, libraryView, true);
     tabs.addTab ("Sample",   theme::panel, sampleView,  true);
     tabs.setTabBarDepth (30);
