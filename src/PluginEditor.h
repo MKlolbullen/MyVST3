@@ -5,6 +5,8 @@
 #include "ui/Views.h"
 #include "ui/GenView.h"
 #include "ui/TracksView.h"
+#include "ui/LibraryView.h"
+#include "ui/SampleView.h"
 
 class MyVST3Editor : public juce::AudioProcessorEditor,
                      private juce::Timer

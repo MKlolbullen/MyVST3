@@ -51,6 +51,18 @@ One prompt, a whole arrangement. **Generate All** asks the model for a coherent 
 
 **Create Track** grows an arrangement one part at a time: pick an instrument from the dropdown (Drums, Bass, Guitar picking, Chords/Keys, Melody, Pads) and the model writes one new track that complements what's already in the list — same key and tempo, rhythmically interlocking, sent the existing tracks as context. It also works from an empty list if you just want a single drum groove or bassline. **Remove** drops a part and rewrites the full mix. API settings are shared with the Generate tab.
 
+### MIDI library
+
+![Library tab](docs/images/library.png)
+
+Everything you've saved, in one browsable view. The default sort groups files **by instrument** — and the instrument isn't guessed from the filename: each `.mid` is parsed, so drum parts are recognized by channel-10 notes, pitched parts by their General MIDI program number (bass 32–39, guitar 24–31, keys 0–23, leads 80+, pads/strings 40–55), and files with three or more note tracks land under *Arrangements*. Filename keywords are only the fallback. Alternative sorts: newest first, or by name. Select a file to preview its notes and drag it to REAPER; Delete and Open Folder do what they say. The list refreshes itself every time you switch to the tab.
+
+### Sample shaper
+
+![Sample tab](docs/images/sample.png)
+
+The first audio tool: draw a **volume curve** over a sample. Import a WAV/AIFF/FLAC/OGG (or double-click one from the `~/Documents/MyVST3-Samples` list), then sculpt: double-click adds a breakpoint, drag to shape, right-click removes. With enough points you can draw genuinely unusual envelopes — gates, swells, tremolo ramps, reverse-feeling fades. The dim shape is the original audio and the bright shape is the audio *after* the curve, so edits read instantly. **Render** writes a new 24-bit WAV (with optional **Normalize** and **Reverse**) next to the original — sources are never overwritten — and arms the drag zone for REAPER. More mini-effects (pitch envelopes, filter curves, stutter/slice) can hang off this same editor pattern later.
+
 ## Project layout
 
 ```
